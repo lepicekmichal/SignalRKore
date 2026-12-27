@@ -156,7 +156,7 @@ See [Reconnection](../user-guide/reconnection.md) for more details on reconnecti
 
 | Name | Parameters                                                            | Return Type | Description |
 |------|-----------------------------------------------------------------------|-------------|-------------|
-| `start` | `reconnectionAttempt: Boolean = false`                                | `Unit` | Starts the connection to the hub |
+| `start` | -                                                                     | `Unit` | Starts the connection to the hub |
 | `stop` | `errorMessage: String? = null`                                        | `Unit` | Stops the connection to the hub |
 | `send` | `method: String, vararg args: Any?`                                   | `Unit` | Sends a message to the hub without expecting a response |
 | `invoke` | `method: String, resultType: KSerializer<T>, vararg args: Any?`       | `T` | Sends a message to the hub and expects a response |
