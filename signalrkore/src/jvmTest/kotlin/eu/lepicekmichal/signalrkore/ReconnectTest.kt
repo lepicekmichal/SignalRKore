@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.serializer
+import java.io.EOFException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -175,5 +176,76 @@ class ReconnectTest : HubTest() {
         connection.start()
         withTimeout(5.seconds) { while (connections.get() < 2) delay(10) }
         connection.stop()
+    }
+
+    private fun startHubEndingSocketAfter(message: String): Pair<DroppingProxy, AtomicInteger> {
+        val (port, connections) = startHubDroppingFirst {
+            delay(200)
+            sendMessage(message)
+            ignoreMessages()
+        }
+        return DroppingProxy(targetPort = port, dropAfter = message) to connections
+    }
+
+    @Test
+    fun `reconnects after socket ends without a close frame`() = runBlocking<Unit> {
+        val (proxy, connections) = startHubEndingSocketAfter("""{"type":6}""")
+        proxy.use {
+            val connection = connection(proxy.port) { automaticReconnect = retry }
+
+            connection.start()
+            withTimeout(5.seconds) { while (connections.get() < 2) delay(10) }
+            connection.awaitState(HubConnectionState.CONNECTED)
+            connection.stop()
+        }
+    }
+
+    @Test
+    fun `socket ending after close message does not cancel reconnecting`() = runBlocking<Unit> {
+        val (proxy, connections) = startHubEndingSocketAfter("""{"type":7,"allowReconnect":true}""")
+        proxy.use {
+            val connection = connection(proxy.port) { automaticReconnect = retry }
+
+            connection.start()
+            withTimeout(5.seconds) { while (connections.get() < 2) delay(10) }
+            connection.awaitState(HubConnectionState.CONNECTED)
+            delay(300)
+
+            assertEquals(HubConnectionState.CONNECTED, connection.connectionState.value, logsText())
+            assertEquals(2, connections.get())
+            connection.stop()
+        }
+    }
+
+    @Test
+    fun `socket ending after close message without allowing reconnect stops`() = runBlocking<Unit> {
+        val (proxy, connections) = startHubEndingSocketAfter("""{"type":7}""")
+        proxy.use {
+            val connection = connection(proxy.port) { automaticReconnect = retry }
+
+            connection.start()
+            connection.awaitState(HubConnectionState.DISCONNECTED)
+            delay(300)
+
+            assertEquals(HubConnectionState.DISCONNECTED, connection.connectionState.value)
+            assertEquals(1, connections.get())
+        }
+    }
+
+    @Test
+    fun `socket ending without a close frame disconnects when reconnect is inactive`() = runBlocking<Unit> {
+        val (proxy, connections) = startHubEndingSocketAfter("""{"type":6}""")
+        proxy.use {
+            val connection = connection(proxy.port)
+            connection.start()
+
+            val ex = runCatching { withTimeout(5.seconds) { connection.invoke("Never", Int.serializer()) } }.exceptionOrNull()
+
+            assertTrue(ex is ConnectionClosedException, "Got $ex")
+            assertTrue(ex.cause is EOFException, "Got ${ex.cause}")
+            connection.awaitState(HubConnectionState.DISCONNECTED)
+            delay(300)
+            assertEquals(1, connections.get())
+        }
     }
 }

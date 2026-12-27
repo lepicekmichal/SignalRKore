@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.io.EOFException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration
@@ -238,10 +237,7 @@ class HubConnection private constructor(
                 .onStart { handshakeRemaining?.let { emit(it) } }
                 .onEach { processReceived(it) }
                 .onCompletion { if (it == null) handleConnectionLost(cause = null, message = "Server closed the connection") }
-                .catch {
-                    if (it is EOFException) close(cause = null, message = "Server closed the connection")
-                    else handleConnectionLost(it)
-                }
+                .catch { handleConnectionLost(it, message = it.message ?: "Server closed the connection") }
                 .collect()
         }
     }
