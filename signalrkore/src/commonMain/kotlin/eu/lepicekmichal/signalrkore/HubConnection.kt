@@ -214,6 +214,7 @@ class HubConnection private constructor(
             }
         }
 
+        dropUndeliveredInvocations()
         _connectionState.value = HubConnectionState.CONNECTED
 
         if (transportType != TransportEnum.LongPolling) {
@@ -426,6 +427,7 @@ class HubConnection private constructor(
         if (connectionState.value == HubConnectionState.CONNECTED) sendCloseMessage()
 
         close(cause = null, message = errorMessage)
+        dropUndeliveredInvocations()
     }
 
     private suspend fun close(cause: Throwable?, message: String? = null) {

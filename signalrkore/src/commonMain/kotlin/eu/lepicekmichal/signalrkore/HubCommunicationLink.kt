@@ -31,7 +31,9 @@ abstract class HubCommunicationLink : HubCommunication() {
 
     private val handlerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val receivedInvocations = MutableSharedFlow<HubMessage.Invocation>()
+    private val receivedInvocations = MutableSharedFlow<Pair<Int, HubMessage.Invocation>>(extraBufferCapacity = Channel.UNLIMITED)
+
+    private val invocationsGeneration = MutableStateFlow(0)
 
     private val pendingInvocations = MutableStateFlow<Map<String, Channel<HubMessage>>>(emptyMap())
 
@@ -257,7 +259,11 @@ abstract class HubCommunicationLink : HubCommunication() {
             )
         }
 
-        receivedInvocations.emit(message)
+        receivedInvocations.emit(invocationsGeneration.value to message)
+    }
+
+    protected fun dropUndeliveredInvocations() {
+        invocationsGeneration.update { it + 1 }
     }
 
     protected fun processReceivedStreamItem(message: HubMessage.StreamItem) =
@@ -339,6 +345,8 @@ abstract class HubCommunicationLink : HubCommunication() {
             throw IllegalStateException("There can be only one function for returning result on blocking invocation (method: $target)")
         }
         return receivedInvocations
+            .filter { (generation, _) -> generation == invocationsGeneration.value }
+            .map { (_, message) -> message }
             .run {
                 if (!hasResult) this
                 else this

@@ -128,6 +128,19 @@ Common errors include:
 - Parameter type mismatch
 - Serialization errors
 
+## Slow Handlers
+
+Each collected Flow receives its messages in order, at its own pace. A handler that takes long to process a message doesn't block the connection or other handlers, so you can call `invoke` directly inside `collect`:
+
+```kotlin
+connection.on("orderChanged", String.serializer()).collect { (orderId) ->
+    val order = connection.invoke("GetOrder", Order.serializer(), orderId)
+    println("Order changed: $order")
+}
+```
+
+Messages waiting for a busy handler are kept in memory without a limit. They are dropped when you call `connection.stop()` or when a new connection is established.
+
 ## Unregistering Handlers
 
 The `on` method returns a Flow that you can collect. When you're done collecting, the handler is automatically unregistered.
