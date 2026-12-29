@@ -1,9 +1,13 @@
 package eu.lepicekmichal.signalrkore
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.plugin
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.response.respond
@@ -37,15 +41,6 @@ class TransportTest : HubTest() {
             install(SSE)
             install(HttpTimeout)
         }
-
-    private suspend fun HttpHub.answerInvocations() {
-        while (true) {
-            val message = receiveMessage()
-            if (message.type == HubMessageType.INVOCATION.value) {
-                sendMessage("""{"type":3,"invocationId":"${message.invocationId}","result":"${message.target}"}""")
-            }
-        }
-    }
 
     @Test
     fun `all transports prefer websockets`() = runBlocking<Unit> {
@@ -191,6 +186,38 @@ class TransportTest : HubTest() {
         connection.start()
         hub.toClient.close()
         connection.awaitState(HubConnectionState.DISCONNECTED)
+    }
+
+    @Test
+    fun `long polling polls again after the client times out`() = runBlocking<Unit> {
+        val hub = HttpHub()
+        val polls = AtomicInteger(0)
+        val client = sseClient
+        client.plugin(HttpSend).intercept { request ->
+            if (request.method == HttpMethod.Get && polls.incrementAndGet() == 3) throw HttpRequestTimeoutException(request)
+            execute(request)
+        }
+        val connection = connection(startHttpHub("LongPolling", hub)) { httpClient = client }
+        val answering = launch { hub.answerInvocations() }
+
+        connection.start()
+        repeat(3) { withTimeout(5.seconds) { connection.invoke("Echo", String.serializer()) } }
+
+        assertTrue(polls.get() > 3)
+        assertEquals(HubConnectionState.CONNECTED, connection.connectionState.value)
+        connection.stop()
+        answering.cancel()
+    }
+
+    @Test
+    fun `stopping long polling is not logged as an error`() = runBlocking<Unit> {
+        val connection = connection(startHttpHub("LongPolling"))
+
+        connection.start()
+        connection.stop()
+        delay(200)
+
+        assertTrue(logs.none { it.severity == Logger.Severity.ERROR }, logsText())
     }
 
     @Test

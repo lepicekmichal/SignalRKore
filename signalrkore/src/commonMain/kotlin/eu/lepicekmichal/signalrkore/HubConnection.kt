@@ -178,14 +178,12 @@ class HubConnection private constructor(
         if (skipNegotiate && transports != setOf(TransportEnum.WebSockets))
             throw RuntimeException("Negotiation can only be skipped when using a WebSocket transport")
 
-        val headersWithAccessToken = accessTokenProvider?.invoke()?.let { accessToken ->
-            headers.toMutableMap().apply { this["Authorization"] = "Bearer $accessToken" }
-        } ?: headers
+        val headers = headersWithAccessToken()
 
         val (transportType, transport) = if (!skipNegotiate) {
-            startAvailableTransport(headersWithAccessToken)
+            startAvailableTransport(headers)
         } else {
-            TransportEnum.WebSockets to startTransport(TransportEnum.WebSockets, baseUrl, headersWithAccessToken)
+            TransportEnum.WebSockets to startTransport(TransportEnum.WebSockets, baseUrl, headers, ::headersWithAccessToken)
         }
 
         if (connectionState.value != HubConnectionState.CONNECTING && connectionState.value != HubConnectionState.RECONNECTING) {
@@ -243,6 +241,12 @@ class HubConnection private constructor(
         }
     }
 
+    private suspend fun headersWithAccessToken(): Map<String, String> =
+        accessTokenProvider?.invoke()?.let { headers.withAccessToken(it) } ?: headers
+
+    private fun Map<String, String>.withAccessToken(accessToken: String): Map<String, String> =
+        this + ("Authorization" to "Bearer $accessToken")
+
     private suspend fun startAvailableTransport(headers: Map<String, String>): Pair<TransportEnum, Transport> {
         val initialNegotiation = startNegotiate(url = baseUrl, headers = headers, negotiateAttempts = 0)
 
@@ -256,7 +260,7 @@ class HubConnection private constructor(
         for (candidate in candidates) {
             val current = negotiation ?: startNegotiate(url = baseUrl, headers = headers, negotiateAttempts = 0)
             try {
-                return candidate to startTransport(candidate, current.url, current.headers)
+                return candidate to startTransport(candidate, current.url, current.headers, current.headersProvider)
             } catch (ex: Exception) {
                 ex.rethrowIfCancelled()
                 logger.log(Logger.Severity.WARNING, { "[$baseUrl] Failed to start the transport $candidate" }, ex)
@@ -268,12 +272,17 @@ class HubConnection private constructor(
         throw failures.values.singleOrNull() ?: TransportsFailedException(failures)
     }
 
-    private suspend fun startTransport(type: TransportEnum, url: String, headers: Map<String, String>): Transport {
+    private suspend fun startTransport(
+        type: TransportEnum,
+        url: String,
+        headers: Map<String, String>,
+        headersProvider: suspend () -> Map<String, String>,
+    ): Transport {
         stopTransport()
 
         val transport = when (type) {
-            TransportEnum.LongPolling -> LongPollingTransport(headers, httpClient)
-            TransportEnum.ServerSentEvents -> ServerSentEventsTransport(headers, httpClient)
+            TransportEnum.LongPolling -> LongPollingTransport(headersProvider, httpClient)
+            TransportEnum.ServerSentEvents -> ServerSentEventsTransport(headersProvider, httpClient)
             TransportEnum.WebSockets -> WebSocketTransport(headers, httpClient)
         }
 
@@ -294,6 +303,7 @@ class HubConnection private constructor(
         url: String,
         headers: Map<String, String>,
         negotiateAttempts: Int,
+        headersProvider: suspend () -> Map<String, String> = ::headersWithAccessToken,
     ): Negotiation {
         if (connectionState.value != HubConnectionState.CONNECTING && connectionState.value != HubConnectionState.RECONNECTING)
             throw RuntimeException("HubConnection trying to negotiate when not in the CONNECTING state.")
@@ -308,14 +318,13 @@ class HubConnection private constructor(
             is NegotiateResponse.Redirect -> {
                 if (negotiateAttempts >= MAX_NEGOTIATE_ATTEMPTS) throw RuntimeException("Negotiate redirection limit exceeded.")
 
-                val newHeaders = response.accessToken?.let { token ->
-                    headers.toMutableMap().apply { put("Authorization", "Bearer $token") }
-                } ?: headers
+                val newHeaders = response.accessToken?.let { headers.withAccessToken(it) } ?: headers
 
                 return startNegotiate(
                     url = response.url,
                     headers = newHeaders,
                     negotiateAttempts = negotiateAttempts + 1,
+                    headersProvider = if (response.accessToken != null) suspend { newHeaders } else headersProvider,
                 )
             }
 
@@ -332,6 +341,7 @@ class HubConnection private constructor(
                     transports = response.availableTransports.transports(protocol.transferFormat),
                     url = finalUrl,
                     headers = headers,
+                    headersProvider = headersProvider,
                 )
             }
         }

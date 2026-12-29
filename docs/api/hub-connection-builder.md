@@ -112,6 +112,8 @@ accessTokenProvider = { "your-access-token" }
 
 This is a convenience property that sets the "Authorization" header with a "Bearer" prefix.
 
+See [Connection](../user-guide/connection.md#access-token) for when the provider is called.
+
 ### HTTP Client
 
 You can provide a custom Ktor HTTP client:

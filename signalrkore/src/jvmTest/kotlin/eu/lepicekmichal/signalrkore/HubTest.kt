@@ -78,7 +78,7 @@ abstract class HubTest {
         log
     }
 
-    protected fun logsText() = logs.joinToString("\n") { (severity, message, cause) -> "$severity $message ${cause ?: ""}" }
+    protected fun logsText() = logs.toList().joinToString("\n") { (severity, message, cause) -> "$severity $message ${cause ?: ""}" }
 
     protected fun stopServer() {
         server?.stop(0, 0)
@@ -137,6 +137,13 @@ abstract class HubTest {
                 hub.negotiations.incrementAndGet()
                 call.respondText(negotiateResponse(*offered.toTypedArray()), ContentType.Application.Json)
             }
+            post("/redirecting/negotiate") {
+                hub.redirects += call.request.headers.copy()
+                call.respondText(
+                    """{"url":"http://${call.request.header("Host")}/hub","accessToken":"redirected"}""",
+                    ContentType.Application.Json,
+                )
+            }
             post("/hub") {
                 hub.requests += call.request.headers.copy()
                 call.receiveText().split(RECORD_SEPARATOR).filter { it.isNotBlank() }.forEach {
@@ -150,6 +157,7 @@ abstract class HubTest {
                 call.respond(hub.sendStatus, "")
             }
             delete("/hub") {
+                hub.requests += call.request.headers.copy()
                 hub.deletes.incrementAndGet()
                 hub.toClient.close()
                 call.respond(HttpStatusCode.Accepted, "")
@@ -233,6 +241,7 @@ class HttpHub {
     val polls = AtomicInteger(0)
     val deletes = AtomicInteger(0)
     val requests: MutableList<Headers> = Collections.synchronizedList(mutableListOf())
+    val redirects: MutableList<Headers> = Collections.synchronizedList(mutableListOf())
 
     @Volatile
     var sendStatus: HttpStatusCode = HttpStatusCode.OK
@@ -247,6 +256,15 @@ class HttpHub {
             if (!skipPings || message.type != HubMessageType.PING.value) return message
         }
     }
+
+    suspend fun answerInvocations() {
+        while (true) {
+            val message = receiveMessage()
+            if (message.type == HubMessageType.INVOCATION.value) {
+                sendMessage("""{"type":3,"invocationId":"${message.invocationId}","result":"${message.target}"}""")
+            }
+        }
+    }
 }
 
 fun <T> CoroutineScope.launchCollecting(flow: Flow<T>, action: suspend (T) -> Unit) =
@@ -257,6 +275,9 @@ fun Headers.copy(): Headers = HeadersBuilder().apply { appendAll(this@copy) }.bu
 suspend fun HubConnection.awaitState(state: HubConnectionState) {
     withTimeout(5.seconds) { connectionState.first { it == state } }
 }
+
+val Headers.accessToken: String?
+    get() = this["Authorization"]?.removePrefix("Bearer ")
 
 val JsonObject.type: Int
     get() = getValue("type").jsonPrimitive.content.toInt()

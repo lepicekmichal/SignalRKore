@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 internal class ServerSentEventsTransport(
-    private val headers: Map<String, String>,
+    private val headersProvider: suspend () -> Map<String, String>,
     private val client: HttpClient,
 ) : Transport {
 
@@ -32,8 +32,9 @@ internal class ServerSentEventsTransport(
     override suspend fun start(url: String) {
         this.url = url
 
+        val headers = headersProvider()
         val session = client.sseSession(url) {
-            headers(this@ServerSentEventsTransport.headers)
+            headers(headers)
 
             timeout {
                 socketTimeoutMillis = Long.MAX_VALUE
@@ -60,8 +61,9 @@ internal class ServerSentEventsTransport(
     override suspend fun send(message: ByteArray) {
         session ?: throw IllegalStateException("Cannot send unless the transport is active")
 
+        val headers = headersProvider()
         val response = client.post(url) {
-            headers(this@ServerSentEventsTransport.headers)
+            headers(headers)
             setBody(message)
         }
 

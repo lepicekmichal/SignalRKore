@@ -13,20 +13,23 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentLength
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
-internal class LongPollingTransport(private val headers: Map<String, String>, private val client: HttpClient) : Transport {
+internal class LongPollingTransport(
+    private val headersProvider: suspend () -> Map<String, String>,
+    private val client: HttpClient,
+) : Transport {
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.IO)
@@ -46,8 +49,9 @@ internal class LongPollingTransport(private val headers: Map<String, String>, pr
     override suspend fun start(url: String) {
         this.url = url
 
+        val headers = headersProvider()
         val response = client.get(pollUrl) {
-            headers(this@LongPollingTransport.headers)
+            headers(headers)
         }
 
         if (response.status != HttpStatusCode.OK) {
@@ -63,9 +67,10 @@ internal class LongPollingTransport(private val headers: Map<String, String>, pr
         scope.launch {
             try {
                 while (active) {
+                    val headers = headersProvider()
                     val response = try {
                         client.get(pollUrl) {
-                            headers(this@LongPollingTransport.headers)
+                            headers(headers)
                             timeout {
                                 socketTimeoutMillis = Long.MAX_VALUE
                                 requestTimeoutMillis = POLL_TIMEOUT
@@ -88,9 +93,8 @@ internal class LongPollingTransport(private val headers: Map<String, String>, pr
                     }
                 }
                 incoming.close()
-            } catch (ex: CancellationException) {
-                throw ex
             } catch (ex: Exception) {
+                ensureActive()
                 active = false
                 incoming.close(ex)
             }
@@ -100,8 +104,9 @@ internal class LongPollingTransport(private val headers: Map<String, String>, pr
     override suspend fun send(message: ByteArray) {
         if (!active) throw IllegalStateException("Cannot send unless the transport is active")
 
+        val headers = headersProvider()
         val response = client.post(url) {
-            headers(this@LongPollingTransport.headers)
+            headers(headers)
             setBody(message)
         }
 
@@ -117,7 +122,8 @@ internal class LongPollingTransport(private val headers: Map<String, String>, pr
         stopping = true
         active = false
         try {
-            client.delete(url) { headers(this@LongPollingTransport.headers) }
+            val headers = headersProvider()
+            client.delete(url) { headers(headers) }
         } finally {
             //log("LongPolling transport stopped.")
             dispose()

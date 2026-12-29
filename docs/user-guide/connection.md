@@ -144,6 +144,10 @@ headers["Authorization"] = "Bearer your-access-token"
 
 This is useful for JWT authentication.
 
+The provider is called for every connection attempt, including reconnections. With Server-Sent Events and Long Polling it is also called before every HTTP request, possibly concurrently, so it should return a cached token while that one is valid. If it throws while connected, the connection is handled as lost.
+
+If the server redirects the negotiation and supplies its own access token, as Azure SignalR Service does, that token is used until the next connection instead.
+
 ### Handshake Response Timeout
 
 You can configure the timeout for the handshake response:

@@ -30,7 +30,8 @@ class HttpHubConnectionBuilder(private val url: String) {
     var skipNegotiate: Boolean = false
 
     /**
-     * The access token provider to be used by the [eu.lepicekmichal.signalrkore.HubConnection]
+     * The access token provider to be used by the [eu.lepicekmichal.signalrkore.HubConnection].
+     * Called for every connection attempt, and by Server-Sent Events and Long Polling before every HTTP request.
      */
     var accessTokenProvider: (suspend () -> String)? = null
 
