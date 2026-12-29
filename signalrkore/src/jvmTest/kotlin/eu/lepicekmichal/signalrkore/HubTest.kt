@@ -41,6 +41,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.assertTrue
@@ -177,6 +178,16 @@ abstract class HubTest {
                     }
                 }
             }
+        }
+    }
+
+    protected inline fun withTurkishLocale(block: () -> Unit) {
+        val locale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("tr"))
+        try {
+            block()
+        } finally {
+            Locale.setDefault(locale)
         }
     }
 

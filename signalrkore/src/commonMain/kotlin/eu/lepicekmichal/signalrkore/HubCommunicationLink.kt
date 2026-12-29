@@ -244,7 +244,7 @@ abstract class HubCommunicationLink : HubCommunication() {
     }
 
     protected suspend fun processReceivedInvocation(message: HubMessage.Invocation) {
-        if (message is HubMessage.Invocation.Blocking && !resultProviderRegistry.contains(message.target)) {
+        if (message is HubMessage.Invocation.Blocking && !resultProviderRegistry.contains(message.target.lowercase())) {
             logger.log(
                 severity = Logger.Severity.WARNING,
                 message = { "There is no result provider for '${message.target}' despite server expecting it." },
@@ -341,7 +341,8 @@ abstract class HubCommunicationLink : HubCommunication() {
         }
 
     final override fun on(target: String, hasResult: Boolean): Flow<HubMessage.Invocation> {
-        if (hasResult && !resultProviderRegistry.add(target)) {
+        val normalizedTarget = target.lowercase()
+        if (hasResult && !resultProviderRegistry.add(normalizedTarget)) {
             throw IllegalStateException("There can be only one function for returning result on blocking invocation (method: $target)")
         }
         return receivedInvocations
@@ -350,9 +351,9 @@ abstract class HubCommunicationLink : HubCommunication() {
             .run {
                 if (!hasResult) this
                 else this
-                    .onCompletion { resultProviderRegistry.remove(target) }
+                    .onCompletion { resultProviderRegistry.remove(normalizedTarget) }
             }
-            .filter { it.target == target }
+            .filter { it.target.lowercase() == normalizedTarget }
             .onEach { logger.log(Logger.Severity.INFO, { "Received invocation: $it" }, null) }
     }
 }

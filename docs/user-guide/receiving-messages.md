@@ -36,6 +36,8 @@ connection.on("broadcastMessage", String.serializer(), String.serializer()).coll
 
 The first parameter is the name of the hub method to handle, followed by the parameter types of the hub method.
 
+Hub method names are case-insensitive, the same as in the official SignalR clients. A handler for `receiveMessage` is also called when the server sends `ReceiveMessage`.
+
 ### Type Parameters
 
 You need to specify the type of each parameter that the hub method will receive:

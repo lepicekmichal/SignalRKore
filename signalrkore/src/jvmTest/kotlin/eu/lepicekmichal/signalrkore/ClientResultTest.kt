@@ -111,6 +111,20 @@ class ClientResultTest : HubTest() {
     }
 
     @Test
+    fun `result handler is matched regardless of case and locale`() = runBlocking<Unit> {
+        withTurkishLocale {
+            val connection = connection(startHubSending("""{"type":1,"invocationId":"1","target":"GETTITLE","arguments":[]}"""))
+            connection.on("getTitle", Int.serializer()) { 42 }
+
+            assertFailsWith<IllegalStateException> { connection.on("GetTitle", Int.serializer()) { 43 } }
+            connection.start()
+
+            assertEquals(Json.parseToJsonElement("""{"type":3,"invocationId":"1","result":42}"""), nextMessage())
+            connection.stop()
+        }
+    }
+
+    @Test
     fun `non blocking invocation of result handler sends nothing`() = runBlocking<Unit> {
         val connection = connection(
             startHubSending(

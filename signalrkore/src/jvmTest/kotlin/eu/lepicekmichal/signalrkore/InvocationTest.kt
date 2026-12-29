@@ -279,6 +279,28 @@ class InvocationTest : HubTest() {
     }
 
     @Test
+    fun `event names are matched regardless of case and locale`() = runBlocking<Unit> {
+        withTurkishLocale {
+            val port = startHub {
+                sendMessage("""{"type":1,"target":"receivetitle","arguments":[1]}""")
+                sendMessage("""{"type":1,"target":"RECEIVETITLE","arguments":[2]}""")
+                sendMessage("""{"type":1,"target":"ReceiveTitles","arguments":[3]}""")
+                sendMessage("""{"type":1,"target":"ReceiveTitle","arguments":[4]}""")
+                ignoreMessages()
+            }
+            val connection = connection(port)
+            val numbers = Channel<Int>(Channel.UNLIMITED)
+            val job = launchCollecting(connection.on("ReceiveTitle", Int.serializer())) { numbers.send(it.arg1) }
+
+            connection.start()
+
+            assertEquals(listOf(1, 2, 4), List(3) { withTimeout(5.seconds) { numbers.receive() } })
+            job.cancel()
+            connection.stop()
+        }
+    }
+
+    @Test
     fun `invocation with wrong arguments is skipped`() = runBlocking<Unit> {
         val port = startHub {
             sendMessage("""{"type":1,"target":"Number","arguments":["not a number"]}""")
